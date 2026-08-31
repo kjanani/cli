@@ -178,10 +178,10 @@ publish-no-test:
 
 uninstall-httpie:
 	@echo $(H1)Uninstalling httpie$(H1END)
-	- $(UV) pip uninstall httpie &2>/dev/null
+	- $(UV) pip uninstall httpie >/dev/null 2>&1
 
 	@echo "Verifying…"
-	cd .. && ! $(VENV_BIN)/python -m httpie --version &2>/dev/null
+	cd .. && ! $(ROOT_DIR)/$(VENV_BIN)/python -m httpie --version >/dev/null 2>&1
 
 	@echo "Done"
 	@echo

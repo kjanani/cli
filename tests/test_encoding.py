@@ -4,6 +4,7 @@ Various encoding handling related tests.
 """
 import pytest
 import responses
+import charset_normalizer
 from charset_normalizer.constant import TOO_SMALL_SEQUENCE
 
 from httpie.cli.constants import PRETTY_MAP
@@ -22,6 +23,8 @@ CHARSET_TEXT_PAIRS = [
     (UTF8, WINDOWS_1250_TEXT),
 ]
 
+CHARSET_NORMALIZER_MAJOR = int(charset_normalizer.__version__.split('.')[0])
+
 # Same as above, but for the tests that rely on charset_normalizer to *detect*
 # the charset rather than being told it via `Content-Type`. charset_normalizer
 # 3.x detects our big5 sample as a different encoding than 2.x did, so those
@@ -33,7 +36,9 @@ DETECTED_CHARSET_TEXT_PAIRS = [
         'big5',
         BIG5_TEXT,
         marks=pytest.mark.xfail(
+            CHARSET_NORMALIZER_MAJOR == 3,
             reason='big5 auto-detection differs under charset_normalizer>=3',
+            strict=True,
         ),
     ),
     ('windows-1250', WINDOWS_1250_TEXT),
