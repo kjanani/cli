@@ -9,6 +9,7 @@ on:
       - httpie/**/*.py
       - pyproject.toml
       - uv.lock
+      - .python-version
       - tests/**/*.py
 
 jobs:
