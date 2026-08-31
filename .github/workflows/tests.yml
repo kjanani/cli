@@ -10,13 +10,15 @@ on:
     paths:
       - .github/workflows/tests.yml
       - httpie/**/*.py
-      - setup.*
+      - pyproject.toml
+      - uv.lock
       - tests/**/*.py
   pull_request:
     paths:
       - .github/workflows/tests.yml
       - httpie/**/*.py
-      - setup.*
+      - pyproject.toml
+      - uv.lock
       - tests/**/*.py
 
 jobs:
@@ -26,31 +28,21 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-13, windows-latest]
         python-version:
+          - '3.13'
           - '3.12'
           - '3.11'
           - '3.10'
           - '3.9'
-          - '3.8'
-          - '3.7'
         pyopenssl: [0, 1]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v4
+      - uses: astral-sh/setup-uv@v5
         with:
-          python-version: ${{ matrix.python-version }}
-      - name: Windows setup
-        if: matrix.os == 'windows-latest'
-        run: |
-          python -m pip install --upgrade pip wheel
-          python -m pip install --upgrade '.[dev]'
-          python -m pytest --verbose ./httpie ./tests
-        env:
-          HTTPIE_TEST_WITH_PYOPENSSL: ${{ matrix.pyopenssl }}
-      - name: Linux & Mac setup
-        if: matrix.os != 'windows-latest'
-        run: |
-          make install
-          make test
+          enable-cache: true
+      - name: Install
+        run: uv sync --locked --extra dev --extra test --python ${{ matrix.python-version }}
+      - name: Test
+        run: uv run --no-sync pytest --verbose ./httpie ./tests
         env:
           HTTPIE_TEST_WITH_PYOPENSSL: ${{ matrix.pyopenssl }}

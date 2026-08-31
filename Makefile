@@ -10,17 +10,15 @@ H1="\n\n\033[0;32m\#\#\# "
 H1END=" \#\#\# \033[0m\n"
 
 
-# Only used to create our venv.
-SYSTEM_PYTHON=python3
+# We manage the environment with uv <https://docs.astral.sh/uv/>.
+UV=uv
+# Always sync both extras — `uv run --extra …` mutates the project env,
+# so being explicit keeps dev tooling (flake8, twine, …) installed.
+SYNC=$(UV) sync --extra dev --extra test
+RUN=$(UV) run --extra dev --extra test
 
-VENV_ROOT=venv
+VENV_ROOT=.venv
 VENV_BIN=$(VENV_ROOT)/bin
-VENV_PIP=$(VENV_BIN)/pip3
-VENV_PYTHON=$(VENV_BIN)/python
-
-
-export PATH := $(VENV_BIN):$(PATH)
-
 
 
 default: list-tasks
@@ -45,56 +43,42 @@ list-tasks:
 all: uninstall-httpie install test
 
 
-install: venv install-reqs
+# Creates ./.venv (if needed) and installs HTTPie + all dev/test dependencies
+# exactly as pinned in uv.lock.
+install:
+	@echo $(H1)Installing HTTPie and its dependencies$(H1END)
+	$(SYNC)
+	@echo
+	@echo done.
+	@echo
+	@echo To activate the environment manually, run:
+	@echo
+	@echo "    source $(VENV_BIN)/activate"
+	@echo
+	@echo 'Or just prefix commands with `uv run`, e.g. `uv run http --version`.'
+	@echo
 
 
-install-reqs:
-	@echo $(H1)Updating package tools$(H1END)
-	$(VENV_PIP) install --upgrade pip wheel build
+# Install strictly from the lockfile and fail if it is out of date. Meant for CI.
+install-locked:
+	@echo $(H1)Installing from uv.lock$(H1END)
+	$(SYNC) --locked
+	@echo
 
-	@echo $(H1)Installing dev requirements$(H1END)
-	$(VENV_PIP) install --upgrade '.[dev]' '.[test]'
 
-	@echo $(H1)Installing HTTPie$(H1END)
-	$(VENV_PIP) install --upgrade --editable .
-
+# Re-resolve dependencies and update uv.lock.
+lock:
+	@echo $(H1)Updating uv.lock$(H1END)
+	$(UV) lock
 	@echo
 
 
 clean:
 	@echo $(H1)Cleaning up$(H1END)
 	rm -rf $(VENV_ROOT)
-	# Remove symlink for virtualenvwrapper, if we’ve created one.
-	[ -n "$(WORKON_HOME)" -a -L "$(WORKON_HOME)/httpie" -a -f "$(WORKON_HOME)/httpie" ] && rm $(WORKON_HOME)/httpie || true
 	rm -rf *.egg dist build .coverage .cache .pytest_cache httpie.egg-info
 	find . -name '__pycache__' -delete -o -name '*.pyc' -delete
 	@echo
-
-
-venv:
-	@echo $(H1)Creating a Python environment $(VENV_ROOT) $(H1END)
-
-	$(SYSTEM_PYTHON) -m venv --prompt httpie $(VENV_ROOT)
-
-	@echo
-	@echo done.
-	@echo
-	@echo To active it manually, run:
-	@echo
-	@echo "    source $(VENV_BIN)/activate"
-	@echo
-	@echo '(learn more: https://docs.python.org/3/library/venv.html)'
-	@echo
-	@if [ -n "$(WORKON_HOME)" ]; then \
-		echo $(ROOT_DIR) >  $(VENV_ROOT)/.project; \
-		if [ ! -d $(WORKON_HOME)/httpie -a ! -L $(WORKON_HOME)/httpie ]; then \
-			ln -s $(ROOT_DIR)/$(VENV_ROOT) $(WORKON_HOME)/httpie ; \
-			echo ''; \
-			echo 'Since you use virtualenvwrapper, we created a symlink'; \
-			echo 'so you can also use "workon httpie" to activate the venv.'; \
-			echo ''; \
-		fi; \
-	fi
 
 
 ###############################################################################
@@ -104,7 +88,7 @@ venv:
 
 test:
 	@echo $(H1)Running tests$(HEADER_EXTRA)$(H1END)
-	$(VENV_BIN)/python -m pytest $(COV)
+	$(RUN) pytest $(COV)
 	@echo
 
 
@@ -122,26 +106,22 @@ test-dist: test-sdist test-bdist-wheel
 	@echo
 
 
-test-sdist: clean venv
+test-sdist: clean
 	@echo $(H1)Testing sdist build an installation$(H1END)
-	$(VENV_PIP) install build
-	$(VENV_PYTHON) -m build --sdist
-	$(VENV_PIP) install --force-reinstall --upgrade dist/*.gz
-	$(VENV_BIN)/http --version
+	$(UV) build --sdist
+	$(UV) run --isolated --no-project --with dist/*.tar.gz http --version
 	@echo
 
 
-test-bdist-wheel: clean venv
+test-bdist-wheel: clean
 	@echo $(H1)Testing wheel build an installation$(H1END)
-	$(VENV_PIP) install build
-	$(VENV_PYTHON) -m build --wheel
-	$(VENV_PIP) install --force-reinstall --upgrade dist/*.whl
-	$(VENV_BIN)/http --version
+	$(UV) build --wheel
+	$(UV) run --isolated --no-project --with dist/*.whl http --version
 	@echo
 
 
 twine-check:
-	twine check dist/*
+	$(RUN) twine check dist/*
 
 
 # Kept for convenience, "make codestyle" is preferred though
@@ -150,16 +130,13 @@ pycodestyle: codestyle
 
 codestyle:
 	@echo $(H1)Running flake8$(H1END)
-	@[ -f $(VENV_BIN)/flake8 ] || $(VENV_PIP) install --upgrade --editable '.[dev]'
-	$(VENV_BIN)/flake8 httpie/ tests/ extras/profiling/ docs/packaging/brew/ *.py
+	$(RUN) flake8 httpie/ tests/ extras/profiling/ docs/packaging/brew/
 	@echo
 
 
 codecov-upload:
 	@echo $(H1)Running codecov$(H1END)
-	@[ -f $(VENV_BIN)/codecov ] || $(VENV_PIP) install codecov
-	# $(VENV_BIN)/codecov --required
-	$(VENV_BIN)/codecov
+	$(UV) run --with codecov codecov
 	@echo
 
 
@@ -177,7 +154,7 @@ build:
 	rm -rf build/ dist/
 	mv httpie/internal/__build_channel__.py httpie/internal/__build_channel__.py.original
 	echo 'BUILD_CHANNEL = "pip"' > httpie/internal/__build_channel__.py
-	$(VENV_PYTHON) -m build --sdist --wheel --outdir dist/
+	$(UV) build --sdist --wheel --out-dir dist/
 	mv httpie/internal/__build_channel__.py.original httpie/internal/__build_channel__.py
 
 
@@ -190,7 +167,7 @@ publish-no-test:
 	@echo "$(VERSION)" | grep -q "dev" && echo '!!!Not publishing dev version!!!' && exit 1 || echo ok
 	make build
 	make twine-check
-	$(VENV_BIN)/twine upload --repository=httpie dist/*
+	$(RUN) twine upload --repository=httpie dist/*
 	@echo
 
 
@@ -201,10 +178,10 @@ publish-no-test:
 
 uninstall-httpie:
 	@echo $(H1)Uninstalling httpie$(H1END)
-	- $(VENV_PIP) uninstall --yes httpie &2>/dev/null
+	- $(UV) pip uninstall httpie >/dev/null 2>&1
 
 	@echo "Verifying…"
-	cd .. && ! $(VENV_PYTHON) -m httpie --version &2>/dev/null
+	cd .. && ! $(ROOT_DIR)/$(VENV_BIN)/python -m httpie --version >/dev/null 2>&1
 
 	@echo "Done"
 	@echo
@@ -215,7 +192,7 @@ uninstall-httpie:
 ###############################################################################
 
 brew-deps:
-	docs/packaging/brew/brew-deps.py
+	$(RUN) python docs/packaging/brew/brew-deps.py
 
 brew-test:
 	@echo $(H1)Uninstalling httpie$(H1END)
@@ -239,8 +216,8 @@ content: man installation-docs
 
 man: install
 	@echo $(H1)Regenerate man pages$(H1END)
-	$(VENV_PYTHON) extras/scripts/generate_man_pages.py
+	$(RUN) python extras/scripts/generate_man_pages.py
 
 installation-docs:
 	@echo $(H1)Updating installation instructions in the docs$(H1END)
-	$(VENV_PYTHON) docs/installation/generate.py
+	$(RUN) python docs/installation/generate.py
